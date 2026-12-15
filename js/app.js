@@ -109,7 +109,8 @@
     $("#form").onsubmit = e => {
       e.preventDefault();
       const name = $("#pseudo").value.trim().replace(/\s+/g, " ");
-      if (name.length < 2) return $("#err").textContent = "Écris un pseudo d'au moins 2 caractères.";
+      const refus = Moderation.check(name);
+      if (refus) return $("#err").textContent = refus;
       if (list.some(p => p.pseudo.toLowerCase() === name.toLowerCase())) return $("#err").textContent = "Ce pseudo existe déjà ici. Reprends la partie ci-dessous ou choisis-en un autre.";
       Store.create(name, chosen); Store.push(me()); map();
     };
