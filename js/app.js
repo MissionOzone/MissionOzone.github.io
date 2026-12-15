@@ -397,16 +397,16 @@
       ${[...rows].sort((a, b) => b.score - a.score).map((r, i) => `<tr class="${r.mine ? "mine" : ""}"><td>${i + 1}</td><td><span class="who-cell">${Art.avatar(r.avatar)}${esc(r.pseudo)}</span></td><td>${+r.badges || 0}/5</td><td>${+r.score || 0}</td></tr>`).join("")}
       </tbody></table></div>` : `<p>Aucun agent pour l'instant. Crée un profil pour apparaître ici.</p>`;
     show(`<h2>Classement individuel</h2>
-      <p class="note" id="scope">${Store.online() ? "Chargement du classement en ligne…" : "Classement de cet appareil uniquement : les scores ne sont pas partagés avec d'autres appareils."}</p>
+      <p class="note" id="scope">Chargement du classement…</p>
       <div id="rows">${table(local)}</div>`, 0, "narrow");
-    if (!Store.online()) return;
     const scope = $("#scope"), rows = $("#rows");
+    if (!(await Store.mode())) { scope.textContent = "Classement de cet appareil uniquement : les scores ne sont pas partagés avec d'autres appareils."; return; }
     try {
       await Store.push(me());
       const list = await Store.top();
       scope.textContent = "Classement en ligne, partagé entre tous les appareils (50 meilleurs).";
       const p = me();
-      rows.innerHTML = table(list.map(r => ({ ...r, mine: p && r.pseudo === p.pseudo && r.score === p.score })));
+      rows.innerHTML = table(list.map(r => ({ ...r, mine: p && r.pseudo === p.pseudo })));
     } catch (e) {
       scope.textContent = "Classement en ligne inaccessible. Voici les scores de cet appareil uniquement.";
     }

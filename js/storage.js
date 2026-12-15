@@ -12,7 +12,15 @@ const Store = (() => {
     "10000000-1000-4000-8000-100000000000".replace(/[018]/g, c =>
       (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16)));
 
-  const online = () => !!(CONFIG.supabaseUrl && CONFIG.supabaseKey);
+  const supa = () => !!(CONFIG.supabaseUrl && CONFIG.supabaseKey);
+  // Base de données de la page publiée sur Claude (absente hors de Claude : valeur null).
+  const dbReady = (async () => {
+    try {
+      if (!(window.claude && claude.use)) return null;
+      return await Promise.race([claude.use("db"), new Promise(r => setTimeout(() => r(null), 8000))]);
+    } catch (e) { return null; }
+  })();
+  let chain = Promise.resolve();
   const call = async (path, options = {}) => {
     const r = await fetch(CONFIG.supabaseUrl.replace(/\/$/, "") + "/rest/v1/" + path, {
       ...options, headers: { apikey: CONFIG.supabaseKey, "Content-Type": "application/json" }
@@ -24,7 +32,8 @@ const Store = (() => {
 
   return {
     get ok() { return ok; },
-    online,
+    // "supabase", "db" ou null (classement de cet appareil seulement)
+    async mode() { if (supa()) return "supabase"; return (await dbReady) ? "db" : null; },
     players: () => Object.values(data.players),
     current: () => data.players[data.current] || null,
     select(id) { data.current = id; save(); },
@@ -35,13 +44,27 @@ const Store = (() => {
     },
     remove(id) { delete data.players[id]; if (data.current === id) data.current = null; save(); },
     save,
-    async push(p) {
-      if (!online() || !p) return;
-      try {
-        await call("rpc/submit_score", { method: "POST", body: JSON.stringify({
-          p_id: p.id, p_pseudo: p.pseudo, p_avatar: p.avatar, p_score: p.score, p_badges: Object.keys(p.done).length }) });
-      } catch (e) { console.warn("Classement en ligne indisponible :", e.message); }
+    push(p) {
+      if (!p) return Promise.resolve();
+      const snap = { pseudo: p.pseudo, avatar: p.avatar, score: p.score, badges: Object.keys(p.done).length };
+      chain = chain.then(async () => {
+        try {
+          if (supa()) {
+            await call("rpc/submit_score", { method: "POST", body: JSON.stringify({
+              p_id: p.id, p_pseudo: snap.pseudo, p_avatar: snap.avatar, p_score: snap.score, p_badges: snap.badges }) });
+          } else {
+            const db = await dbReady;
+            if (db) await db.doc("scores/" + p.id).set({ ...snap, updated: Date.now() });
+          }
+        } catch (e) { console.warn("Classement en ligne indisponible :", e.message || e.code); }
+      });
+      return chain;
     },
-    top: () => call("scores?select=pseudo,avatar,score,badges&order=score.desc&limit=50")
+    async top() {
+      if (supa()) return call("scores?select=pseudo,avatar,score,badges&order=score.desc&limit=50");
+      const db = await dbReady;
+      const q = await db.collection("scores").orderBy("score", "desc").limit(50).get();
+      return q.docs.map(d => d.data());
+    }
   };
 })();
